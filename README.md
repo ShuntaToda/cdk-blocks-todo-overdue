@@ -1,3 +1,24 @@
+# CDK Blocks TODO app + 期限切れチェック
+
+AWS CDK Blocks の react テンプレート（`npm create blocks-app`）で作った TODO アプリに、機能を1つ追加したサンプルです。
+
+- TODO に期限（`dueAt`）を設定できるようにした
+- `CronJob` で1分ごとに期限切れの TODO を探し、`overdue: true` にして `Realtime` でブラウザに通知する
+- 画面に Overdue バッジを表示する
+
+変更点は `cdk-blocks/index.ts` と `src/App.tsx` だけです。テンプレートとの差分は2つ目のコミットで確認できます。
+
+```bash
+npm install
+npm run dev              # AWS アカウントなしでローカル実行
+npm run sandbox          # 自分の AWS アカウントに sandbox としてデプロイ
+npm run sandbox:destroy  # sandbox を削除
+```
+
+以下はテンプレートの README そのままです。
+
+---
+
 # AWS CDK Blocks App (React)
 
 Real-time todo app with React, authentication, per-user data isolation, and live sync across tabs.

@@ -15,7 +15,7 @@
  * npm run docs <Block>... prints their docs (--help for more)
  * ─────────────────────────────────────────────────────────────────────────────
  */
-import { ApiNamespace, ApiError, Scope, Auth, KVStore, Realtime } from 'aws-cdk-blocks';
+import { ApiNamespace, ApiError, Scope, Auth, KVStore, Realtime, CronJob, KVStoreErrors, isBlocksError } from 'aws-cdk-blocks';
 import { z } from 'zod';
 
 const scope = new Scope('my-app');
@@ -49,6 +49,8 @@ const todoSchema = z.object({
   priority: z.number(),     // 1=high, 2=medium, 3=low
   version: z.number(),      // optimistic locking — incremented on each update
   createdAt: z.number(),
+  dueAt: z.number().optional(),     // 期限（epoch ms）。未設定なら期限なし
+  overdue: z.boolean().optional(),  // CronJobが期限切れを見つけたら true にする
 });
 
 const todos = new KVStore(scope, 'todos', {
@@ -70,6 +72,32 @@ const rt = new Realtime(scope, 'live', {
 // segments, so one user's channel can never sit under another's.
 const todosChannel = (userSub: string) => encodeURIComponent(userSub);
 
+// ─── CronJob ─────────────────────────────────────────────────────────────────
+// 1分ごとに全 TODO を見て、期限を過ぎた未完了の TODO に overdue フラグを付ける。
+// ローカルでは dev サーバーの中で実際に1分ごとに動き、AWS では EventBridge Scheduler + Lambda になる。
+new CronJob(scope, 'overdue-check', {
+  schedule: 'rate(1 minute)',
+  handler: async () => {
+    const now = Date.now();
+    for await (const { value: todo } of todos.scan()) {
+      if (todo.completed || todo.overdue || !todo.dueAt || todo.dueAt > now) continue;
+      try {
+        await todos.put(
+          { userSub: todo.userSub, todoId: todo.todoId },
+          { ...todo, overdue: true, version: todo.version + 1 },
+          { ifFieldEquals: { version: todo.version } },
+        );
+      } catch (e) {
+        // ユーザーが同時に更新していたら、この TODO は次の実行で見直す
+        if (isBlocksError(e, KVStoreErrors.ConditionalCheckFailed)) continue;
+        throw e;
+      }
+      await rt.publish('todos', todosChannel(todo.userSub), { action: 'updated' as const, todoId: todo.todoId });
+      console.log(`[overdue-check] ${todo.todoId} is overdue`);
+    }
+  },
+});
+
 // ─── API ─────────────────────────────────────────────────────────────────────
 export const api = new ApiNamespace(scope, 'api', (context) => ({
 
@@ -78,7 +106,7 @@ export const api = new ApiNamespace(scope, 'api', (context) => ({
     return rt.getChannel('todos', todosChannel(user.userSub));
   },
 
-  async createTodo(title: string, priority: number = 2) {
+  async createTodo(title: string, priority: number = 2, dueAt?: number) {
     const user = await auth.requireAuth(context);
     const todoId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const todo = {
@@ -89,6 +117,7 @@ export const api = new ApiNamespace(scope, 'api', (context) => ({
       priority,
       version: 1,
       createdAt: Date.now(),
+      dueAt,
     };
     await todos.put({ userSub: user.userSub, todoId }, todo);
     await rt.publish('todos', todosChannel(user.userSub), { action: 'created' as const, todoId });

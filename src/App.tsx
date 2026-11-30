@@ -5,7 +5,7 @@ import { AccountMenuBar, onAuthChange, StatusMessage, type AuthUserOf } from 'aw
 // Backend APIs are fully typed — hover over api.* for signatures.
 // Building Block docs: npm run docs lists the blocks; npm run docs <Block>... prints their docs (--help for more)
 
-type Todo = { todoId: string; title: string; completed: boolean; priority: number; version: number };
+type Todo = { todoId: string; title: string; completed: boolean; priority: number; version: number; dueAt?: number; overdue?: boolean };
 // The signed-in user (groups, attributes, userSub), typed by the backend's `authApi`.
 type User = AuthUserOf<typeof authApi>;
 type SortBy = 'priority' | 'title' | undefined;
@@ -14,6 +14,7 @@ function TodoApp() {
   const [todos, setTodos] = useState<Todo[]>([]);
   const [newTitle, setNewTitle] = useState('');
   const [newPriority, setNewPriority] = useState(2);
+  const [newDue, setNewDue] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>(undefined);
   const [status] = useState(() => StatusMessage({ testId: 'todo-status' }));
   const statusRef = useRef<HTMLDivElement>(null);
@@ -57,8 +58,9 @@ function TodoApp() {
 
   const addTodo = async () => {
     if (!newTitle.trim()) return;
-    if (!(await run(() => api.createTodo(newTitle.trim(), newPriority), 'Could not add todo'))) return;
+    if (!(await run(() => api.createTodo(newTitle.trim(), newPriority, newDue ? new Date(newDue).getTime() : undefined), 'Could not add todo'))) return;
     setNewTitle('');
+    setNewDue('');
     await load();
   };
 
@@ -93,6 +95,7 @@ function TodoApp() {
           <option value={2}>🟡 Medium</option>
           <option value={3}>🟢 Low</option>
         </select>
+        <input type="datetime-local" value={newDue} onChange={e => setNewDue(e.target.value)} aria-label="Due" />
         <button className="bb-button bb-button-primary" onClick={addTodo}>Add</button>
       </div>
       <div style={{ marginBottom: 12, fontSize: '0.85em', color: 'var(--bb-color-text-muted, #666)' }}>
@@ -106,6 +109,8 @@ function TodoApp() {
           <li key={t.todoId} style={{ margin: '10px 0', display: 'flex', alignItems: 'center', gap: 8, textDecoration: t.completed ? 'line-through' : 'none', opacity: t.completed ? 0.5 : 1 }}>
             <input type="checkbox" checked={t.completed} onChange={() => toggle(t.todoId)} />
             <span style={{ flex: 1 }}>{t.title}</span>
+            {t.dueAt && <small>{new Date(t.dueAt).toLocaleString()}</small>}
+            {t.overdue && !t.completed && <span style={{ color: '#fff', background: '#d13212', borderRadius: 4, padding: '0 6px', fontSize: '0.8em' }}>Overdue</span>}
             <select value={t.priority} onChange={e => changePriority(t.todoId, Number(e.target.value))}>
               <option value={1}>🔴 High</option>
               <option value={2}>🟡 Medium</option>
